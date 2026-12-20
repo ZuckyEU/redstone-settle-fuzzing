@@ -19,7 +19,9 @@ jobs:
       - name: foundry
         run: |
           curl -L https://foundry.paradigm.xyz | bash
-          ~/.foundry/bin/foundryup
+          echo "$HOME/.config/.foundry/bin" >> "$GITHUB_PATH"
+      - name: update foundry
+        run: foundryup
       - name: execute
         env:
           MAINNET_RPC_URL: ${{ secrets.MAINNET_RPC_URL }}
