@@ -1,0 +1,22 @@
+name: settle
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        required: true
+        type: choice
+        options: [canary, audits, settle-fuzz]
+jobs:
+  run:
+    runs-on: ubuntu-22.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils jq
+      - name: execute
+        env:
+          MAINNET_RPC_URL: ${{ secrets.MAINNET_RPC_URL }}
+          MODE: ${{ inputs.mode }}
+          RUN_ID: ${{ github.run_id }}
+        run: bash scripts/run_tool.sh
