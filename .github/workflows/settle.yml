@@ -29,3 +29,10 @@ jobs:
           MODE: ${{ inputs.mode }}
           RUN_ID: ${{ github.run_id }}
         run: bash scripts/run_tool.sh
+      - name: upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: settle-${{ github.run_id }}-diagnostics
+          path: artifacts/${{ github.run_id }}/
+          if-no-files-found: warn

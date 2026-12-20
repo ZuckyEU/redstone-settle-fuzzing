@@ -18,7 +18,7 @@ if [[ "$clone_status" -ne 0 ]]; then
   safe_clone_output=$(printf '%s\n' "$clone_output" | sed -E 's#(git@[^ ]+|https?://[^ ]+)#<redacted-remote>#g')
   printf 'stage=results_clone\n%s\n' "$safe_clone_output" > "$work/full.log"
   printf 'stage=results_clone\n%s\n' "$safe_clone_output"
-  printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
+  printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n' | tee "$work/summary.log"
   exit 1
 fi
 git -C results sparse-checkout set "$([[ "$mode" == "audits" ]] && echo audits || echo "runs/$run_id")"
@@ -39,8 +39,10 @@ case "$mode" in
     pages=$(find "$work/audits" -type f -name '*.txt' -exec awk 'BEGIN{RS="\f"} END{print NR-1}' {} \; | awk '{s+=$1} END{print s+0}')
     printf 'audits: done pages=%s\n' "$pages"
     git -C results add audits/*.txt
-    git -C results commit -m "Add audit text artifacts" >/dev/null 2>&1 || true
-    git -C results push origin HEAD:main >/dev/null 2>&1
+    git -C results config user.name "github-actions[bot]"
+    git -C results config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+    git -C results commit -m "Add audit text artifacts"
+    git -C results push origin HEAD:main
     exit 0
     ;;
   settle-fuzz)
@@ -49,7 +51,7 @@ case "$mode" in
       status=1
       printf 'precondition_failed: MAINNET_RPC_URL is missing\n' > "$work/full.log"
       printf 'precondition_failed: MAINNET_RPC_URL is missing\n'
-      printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
+      printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n' | tee "$work/summary.log"
     else
       rpc_output="$(cast block-number --rpc-url "$MAINNET_RPC_URL" 2>&1)"
       rpc_status=$?
@@ -59,25 +61,39 @@ case "$mode" in
         status=1
         printf 'stage=cast_block_number\n%s\n' "$safe_rpc_output" > "$work/full.log"
         printf 'stage=cast_block_number\n%s\n' "$safe_rpc_output"
-        printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
+        printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n' | tee "$work/summary.log"
       else
         printf 'fork_block=%s\n' "$block" > "$work/full.log"
-        forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test testCanary >> "$work/full.log" 2>&1 || status=1
-        forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test invariant_ --invariant-runs 32 --invariant-depth 24 >> "$work/full.log" 2>&1 || status=1
+        run_forge() {
+          local label="$1"
+          shift
+          printf '\n--- %s ---\n' "$label" | tee -a "$work/full.log"
+          "$@" 2>&1 | python3 -c 'import os,sys; secrets=[os.environ.get("MAINNET_RPC_URL", ""), os.environ.get("RESULTS_DEPLOY_KEY", "")]; [sys.stdout.write(__import__("functools").reduce(lambda text, secret: text.replace(secret, "<redacted-secret>"), (value for value in secrets if value), line)) for line in sys.stdin]' | tee -a "$work/full.log"
+          local -a pipeline_status=("${PIPESTATUS[@]}")
+          return "${pipeline_status[0]}"
+        }
+        run_forge 'canary' forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test testCanary || status=1
+        run_forge 'invariants' forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test invariant_ --invariant-runs 32 --invariant-depth 24 || status=1
         passed=$(grep -Eo '[0-9]+ passed' "$work/full.log" | tail -1 | awk '{print $1+0}')
         failed=$(grep -Eo '[0-9]+ failed' "$work/full.log" | tail -1 | awk '{print $1+0}')
         passed=${passed:-0}
         failed=${failed:-0}
         tests=$((passed + failed))
-        printf 'tests=%s passed=%s failed=%s runs=32 JOB_VALID=%s\n' "$tests" "$passed" "$failed" "$([[ "$status" -eq 0 ]] && echo true || echo false)"
+        printf 'tests=%s passed=%s failed=%s runs=32 JOB_VALID=%s\n' "$tests" "$passed" "$failed" "$([[ "$status" -eq 0 ]] && echo true || echo false)" | tee "$work/summary.log"
       fi
     fi
     ;;
 esac
 mkdir -p "results/runs/$run_id"
 printf 'mode=%s run_id=%s status=%s\n' "$mode" "$run_id" "$status" > "results/runs/$run_id/public.log"
-cp "$work/full.log" "results/runs/$run_id/full.log" 2>/dev/null || true
+cp "$work/full.log" "results/runs/$run_id/full.log"
 git -C results add "runs/$run_id"
-git -C results commit -m "run $run_id" >/dev/null 2>&1 || true
-git -C results push origin HEAD:main >/dev/null 2>&1
+git -C results config user.name "github-actions[bot]"
+git -C results config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+if ! git -C results commit -m "run $run_id"; then
+  status=1
+fi
+if ! git -C results push origin HEAD:main; then
+  status=1
+fi
 exit "$status"
