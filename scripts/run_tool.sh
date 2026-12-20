@@ -17,6 +17,7 @@ case "$mode" in
   canary) printf 'canary: ok\n' > "$work/full.log"; printf 'tests=1 passed=1 failed=0 runs=1 JOB_VALID=true\n' ;;
   audits)
     mkdir -p "$work/audits"
+    mkdir -p results/audits
     api='https://api.github.com/repos/redstone-finance/redstone-public-contracts/contents/packages/redstone-oev/audits?ref=main'
     curl -fsSL "$api" | jq -r '.[] | select(.type=="file" and (.name|endswith(".pdf"))) | [.name,.download_url] | @tsv' > "$work/files.tsv"
     while IFS=$'\t' read -r name url; do
@@ -32,7 +33,29 @@ case "$mode" in
     git -C results push origin HEAD:main >/dev/null 2>&1
     exit 0
     ;;
-  settle-fuzz) if [[ -z "${MAINNET_RPC_URL:-}" ]]; then status=1; printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'; else block=$(cast block-number --rpc-url "$MAINNET_RPC_URL" 2>/dev/null || true); printf 'tests=0 passed=0 failed=0 runs=0 JOB_VALID=%s\n' "$([[ -n "$block" ]] && echo true || echo false)"; printf 'fork_block=%s\n' "$block" > "$work/full.log"; fi ;;
+  settle-fuzz)
+    : > "$work/full.log"
+    if [[ -z "${MAINNET_RPC_URL:-}" ]]; then
+      status=1
+      printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
+    else
+      block=$(cast block-number --rpc-url "$MAINNET_RPC_URL" 2>/dev/null || true)
+      if [[ -z "$block" ]]; then
+        status=1
+        printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
+      else
+        printf 'fork_block=%s\n' "$block" > "$work/full.log"
+        forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test testCanary >> "$work/full.log" 2>&1 || status=1
+        forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test invariant_ --invariant-runs 32 --invariant-depth 24 >> "$work/full.log" 2>&1 || status=1
+        passed=$(grep -Eo '[0-9]+ passed' "$work/full.log" | tail -1 | awk '{print $1+0}')
+        failed=$(grep -Eo '[0-9]+ failed' "$work/full.log" | tail -1 | awk '{print $1+0}')
+        passed=${passed:-0}
+        failed=${failed:-0}
+        tests=$((passed + failed))
+        printf 'tests=%s passed=%s failed=%s runs=32 JOB_VALID=%s\n' "$tests" "$passed" "$failed" "$([[ "$status" -eq 0 ]] && echo true || echo false)"
+      fi
+    fi
+    ;;
 esac
 mkdir -p "results/runs/$run_id"
 printf 'mode=%s run_id=%s status=%s\n' "$mode" "$run_id" "$status" > "results/runs/$run_id/public.log"
