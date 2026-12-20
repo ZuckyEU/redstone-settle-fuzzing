@@ -6,7 +6,7 @@ work="artifacts/$run_id"
 mkdir -p "$work"
 status=0
 mkdir -p "$HOME/.ssh"
-printf '%s' "$RESULTS_DEPLOY_KEY" > "$HOME/.ssh/results_key"
+printf '%s\n' "$RESULTS_DEPLOY_KEY" > "$HOME/.ssh/results_key"
 chmod 600 "$HOME/.ssh/results_key"
 ssh-keyscan github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null
 export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/results_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
