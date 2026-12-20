@@ -3,12 +3,6 @@ pragma solidity ^0.8.24;
 
 import {SettleHandler, ISnapLike} from "./SettleHandler.sol";
 
-interface VmInvariant {
-    struct FuzzSelector { address addr; bytes4[] selectors; }
-    function targetContract(address target) external;
-    function prank(address sender) external;
-}
-
 interface IERC20View {
     function decimals() external view returns (uint8);
 }
@@ -19,7 +13,6 @@ interface IFeedView {
 }
 
 contract SettleInvariant {
-    address internal constant VM = address(uint160(uint256(keccak256("hevm cheat code"))));
     address internal constant MIDAS = 0xdEEF55CD91aDb852fC6F7eb50a2411696Fd292Fe;
     address internal constant OPEN_EDEN = 0x4e8e43608e0a07BC8335f768a02571314F76a734;
     address internal constant ACTOR = 0xBEEF00000000000000000000000000000000f00D;
@@ -29,6 +22,7 @@ contract SettleInvariant {
     uint256 internal openEdenOwner;
     address internal midasPauser;
     address internal openEdenPauser;
+    address[] internal invariantTargets;
     bool internal midasPaused;
     bool internal openEdenPaused;
     bool internal midasDepegDisabled;
@@ -36,7 +30,8 @@ contract SettleInvariant {
 
     function setUp() public {
         handler = new SettleHandler(MIDAS, OPEN_EDEN, ACTOR);
-        VmInvariant(VM).targetContract(address(handler));
+        invariantTargets = new address[](1);
+        invariantTargets[0] = address(handler);
         require(ISnapLike(MIDAS).owner() != ACTOR, "actor is owner");
         require(ISnapLike(OPEN_EDEN).owner() != ACTOR, "actor is owner");
         midasOwner = uint256(uint160(ISnapLike(MIDAS).owner()));
@@ -48,6 +43,10 @@ contract SettleInvariant {
         openEdenPaused = _readBool(OPEN_EDEN, "paused()");
         midasDepegDisabled = _readBool(MIDAS, "depegCheckDisabled()");
         openEdenDepegDisabled = _readBool(OPEN_EDEN, "depegCheckDisabled()");
+    }
+
+    function targetContracts() external view returns (address[] memory) {
+        return invariantTargets;
     }
 
     function testCanary() public view {

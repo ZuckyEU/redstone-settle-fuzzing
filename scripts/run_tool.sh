@@ -73,7 +73,7 @@ case "$mode" in
           return "${pipeline_status[0]}"
         }
         run_forge 'canary' forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test testCanary || status=1
-        run_forge 'invariants' forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test invariant_ --invariant-runs 32 --invariant-depth 24 || status=1
+        run_forge 'invariants' forge test --fork-url "$MAINNET_RPC_URL" --fork-block-number "$block" --match-path test/SettleInvariant.t.sol --match-test invariant_ --invariant-depth 24 || status=1
         passed=$(grep -Eo '[0-9]+ passed' "$work/full.log" | tail -1 | awk '{print $1+0}')
         failed=$(grep -Eo '[0-9]+ failed' "$work/full.log" | tail -1 | awk '{print $1+0}')
         passed=${passed:-0}
