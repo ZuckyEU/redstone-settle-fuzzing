@@ -12,8 +12,12 @@ ssh-keyscan github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null
 export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/results_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
 # results is the private repository checkout; Foundry output stays in artifacts/$run_id.
 mkdir -p results
-if ! git clone --filter=blob:none --no-checkout --sparse git@github.com:ZuckyEU/redstone-settle-results.git results >/dev/null 2>&1; then
-  printf 'results_clone_failed\n' > "$work/full.log"
+clone_output="$(git clone --filter=blob:none --no-checkout --sparse git@github.com:ZuckyEU/redstone-settle-results.git results 2>&1)"
+clone_status=$?
+if [[ "$clone_status" -ne 0 ]]; then
+  safe_clone_output=$(printf '%s\n' "$clone_output" | sed -E 's#(git@[^ ]+|https?://[^ ]+)#<redacted-remote>#g')
+  printf 'stage=results_clone\n%s\n' "$safe_clone_output" > "$work/full.log"
+  printf 'stage=results_clone\n%s\n' "$safe_clone_output"
   printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
   exit 1
 fi
@@ -43,11 +47,18 @@ case "$mode" in
     : > "$work/full.log"
     if [[ -z "${MAINNET_RPC_URL:-}" ]]; then
       status=1
+      printf 'precondition_failed: MAINNET_RPC_URL is missing\n' > "$work/full.log"
+      printf 'precondition_failed: MAINNET_RPC_URL is missing\n'
       printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
     else
-      block=$(cast block-number --rpc-url "$MAINNET_RPC_URL" 2>/dev/null || true)
-      if [[ -z "$block" ]]; then
+      rpc_output="$(cast block-number --rpc-url "$MAINNET_RPC_URL" 2>&1)"
+      rpc_status=$?
+      safe_rpc_output=$(printf '%s\n' "$rpc_output" | sed -E 's#https?://[^ ]+#<redacted-rpc-url>#g')
+      block=$(printf '%s' "$rpc_output" | tr -d '[:space:]')
+      if [[ "$rpc_status" -ne 0 || ! "$block" =~ ^[0-9]+$ ]]; then
         status=1
+        printf 'stage=cast_block_number\n%s\n' "$safe_rpc_output" > "$work/full.log"
+        printf 'stage=cast_block_number\n%s\n' "$safe_rpc_output"
         printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
       else
         printf 'fork_block=%s\n' "$block" > "$work/full.log"
