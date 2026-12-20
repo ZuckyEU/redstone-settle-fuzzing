@@ -10,7 +10,13 @@ printf '%s' "$RESULTS_DEPLOY_KEY" > "$HOME/.ssh/results_key"
 chmod 600 "$HOME/.ssh/results_key"
 ssh-keyscan github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null
 export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/results_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
-git clone --filter=blob:none --no-checkout --sparse git@github.com:ZuckyEU/redstone-settle-results.git results >/dev/null 2>&1
+# results is the private repository checkout; Foundry output stays in artifacts/$run_id.
+mkdir -p results
+if ! git clone --filter=blob:none --no-checkout --sparse git@github.com:ZuckyEU/redstone-settle-results.git results >/dev/null 2>&1; then
+  printf 'results_clone_failed\n' > "$work/full.log"
+  printf 'tests=0 passed=0 failed=1 runs=0 JOB_VALID=false\n'
+  exit 1
+fi
 git -C results sparse-checkout set "$([[ "$mode" == "audits" ]] && echo audits || echo "runs/$run_id")"
 git -C results checkout main >/dev/null 2>&1
 case "$mode" in

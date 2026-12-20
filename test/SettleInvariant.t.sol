@@ -22,7 +22,7 @@ contract SettleInvariant {
     address internal constant VM = address(uint160(uint256(keccak256("hevm cheat code"))));
     address internal constant MIDAS = 0xdEEF55CD91aDb852fC6F7eb50a2411696Fd292Fe;
     address internal constant OPEN_EDEN = 0x4e8e43608e0a07BC8335f768a02571314F76a734;
-    address internal constant ACTOR = 0xBEEF00000000000000000000000000000000F00D;
+    address internal constant ACTOR = 0xBEEF00000000000000000000000000000000f00D;
 
     SettleHandler internal handler;
     uint256 internal midasOwner;
