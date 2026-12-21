@@ -85,6 +85,14 @@ contract SettleInvariant {
         require(!handler.saleSucceeded() || !handler.saleWithoutFunds(), "approval path moved funds without receipt");
     }
 
+    function invariant_midasSellAccounting() public view {
+        require(!handler.midasSellAccountingBroken(), "Midas sell accounting delta is incorrect");
+    }
+
+    function invariant_openEdenSellAccounting() public view {
+        require(!handler.openEdenSellAccountingBroken(), "OpenEden sell accounting delta is incorrect");
+    }
+
     function invariant_noUnprivilegedFreeze() public view {
         require(!handler.controlCallSucceeded(), "unprivileged caller gained freeze control");
         require(_readBool(MIDAS, "paused()") == midasPaused, "Midas was frozen by actor");
