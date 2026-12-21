@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+set -o pipefail
 run_id="${RUN_ID:-local}"
 mode="${MODE:-canary}"
 work="artifacts/$run_id"
@@ -22,22 +23,39 @@ if [[ "$clone_status" -ne 0 ]]; then
   exit 1
 fi
 git -C results sparse-checkout set "$([[ "$mode" == "audits" ]] && echo audits || echo "runs/$run_id")"
-git -C results checkout main >/dev/null 2>&1
+git -C results checkout main
 case "$mode" in
   canary) printf 'canary: ok\n' > "$work/full.log"; printf 'tests=1 passed=1 failed=0 runs=1 JOB_VALID=true\n' ;;
   audits)
+    : > "$work/full.log"
     mkdir -p "$work/audits"
     mkdir -p results/audits
     api='https://api.github.com/repos/redstone-finance/redstone-public-contracts/contents/packages/redstone-oev/audits?ref=main'
-    curl -fsSL "$api" | jq -r '.[] | select(.type=="file" and (.name|endswith(".pdf"))) | [.name,.download_url] | @tsv' > "$work/files.tsv"
+    printf 'stage=audit_index\nFetching public audit file index\n' | tee -a "$work/full.log"
+    if ! curl -fsSL "$api" -o "$work/audit-index.json" 2>&1 | tee -a "$work/full.log"; then
+      printf 'audit index download failed\n' | tee -a "$work/full.log"
+      exit 1
+    fi
+    jq -r '.[] | select(.type=="file" and (.name|endswith(".pdf"))) | [.name,.download_url] | @tsv' "$work/audit-index.json" | tee "$work/files.tsv"
     while IFS=$'\t' read -r name url; do
-      curl -fsSL "$url" -o "/tmp/$name"
+      [[ -n "$name" && -n "$url" ]] || continue
+      pdf="$work/audits/$name"
+      printf 'stage=audit_download file=%s\n' "$name" | tee -a "$work/full.log"
+      if ! curl -fSL --show-error --silent "$url" -o "$pdf" 2>&1 | tee -a "$work/full.log"; then
+        printf 'audit download failed: %s\n' "$name" | tee -a "$work/full.log"
+        exit 1
+      fi
       txt="$work/audits/${name%.pdf}.txt"
-      pdftotext -layout "/tmp/$name" "$txt"
+      printf 'stage=pdftotext file=%s\n' "$name" | tee -a "$work/full.log"
+      if ! pdftotext -layout "$pdf" - 2>&1 | tee "$txt" | tee -a "$work/full.log"; then
+        printf 'pdftotext failed: %s\n' "$name" | tee -a "$work/full.log"
+        exit 1
+      fi
       cp "$txt" "results/audits/${name%.pdf}.txt"
     done < "$work/files.tsv"
     pages=$(find "$work/audits" -type f -name '*.txt' -exec awk 'BEGIN{RS="\f"} END{print NR-1}' {} \; | awk '{s+=$1} END{print s+0}')
     printf 'audits: done pages=%s\n' "$pages"
+    printf 'audit_files=%s pages=%s\n' "$(find "$work/audits" -maxdepth 1 -type f -name '*.txt' | wc -l)" "$pages" | tee "$work/summary.log"
     git -C results add audits/*.txt
     git -C results config user.name "github-actions[bot]"
     git -C results config user.email "41898282+github-actions[bot]@users.noreply.github.com"
